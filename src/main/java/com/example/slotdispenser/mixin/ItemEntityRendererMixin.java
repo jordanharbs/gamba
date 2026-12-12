@@ -1,9 +1,11 @@
 package com.example.slotdispenser.mixin;
 
 import com.example.slotdispenser.VisualConfigState;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.entity.ItemEntityRenderer;
 import net.minecraft.client.renderer.entity.state.ItemEntityRenderState;
 import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.item.ItemStack;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -20,7 +22,13 @@ public abstract class ItemEntityRendererMixin {
             CallbackInfo ci
     ) {
         if (VisualConfigState.isOverriddenEntity(entity.getId())) {
-            renderState.itemStack = VisualConfigState.getWinningItemStack();
+            ItemStack replacement = VisualConfigState.getWinningItemStack();
+            renderState.item.clear();
+            Minecraft.getInstance().getItemModelResolver().updateForNonLiving(
+                    renderState.item,
+                    replacement,
+                    entity
+            );
         }
     }
 }
