@@ -1,5 +1,5 @@
 plugins {
-    id 'fabric-loom' version '1.15.+'
+    id 'net.fabricmc.fabric-loom' version '1.15.+'
     id 'maven-publish'
 }
 
@@ -19,7 +19,6 @@ java {
 
 dependencies {
     minecraft "com.mojang:minecraft:${project.minecraft_version}"
-    mappings loom.officialMojangMappings()
     implementation "net.fabricmc:fabric-loader:${project.loader_version}"
     implementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
 }
