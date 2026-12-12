@@ -2,10 +2,13 @@ package com.example.slotdispenser;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -22,14 +25,25 @@ import java.util.concurrent.ConcurrentHashMap;
 public final class VisualConfigState {
     private static volatile boolean enabled = true;
     private static volatile Item winningItem = Items.DIAMOND;
+    private static volatile String customDisplayName = "";
 
     // Dimension -> Set of selected Dispenser BlockPos (client-only)
     private static final Map<ResourceKey<Level>, Set<BlockPos>> SELECTED_DISPENSERS =
             new ConcurrentHashMap<>();
 
-    // Track entity IDs of spawned ItemEntities that came from a selected dispenser
+    // Track entity IDs of spawned ItemEntities from selected dispensers
     private static final Set<Integer> OVERRIDDEN_ENTITY_IDS =
             ConcurrentHashMap.newKeySet();
+
+    // Track the real Item type that was actually dispensed so we can visually swap it in inventory
+    private static volatile Item lastRealDispensedItem = null;
+
+    // How many times a selected dispenser has fired while enabled (used to hide the winning item in dispenser GUI & show it in inventory)
+    private static volatile int visualWinsCount = 0;
+
+    // Track which dispenser block the player last right-clicked to open
+    private static volatile BlockPos lastInteractedDispenser = null;
+    private static volatile ResourceKey<Level> lastInteractedDimension = null;
 
     private VisualConfigState() {}
 
@@ -50,8 +64,24 @@ public final class VisualConfigState {
         return winningItem;
     }
 
+    public static String getCustomDisplayName() {
+        return customDisplayName;
+    }
+
+    public static void setCustomDisplayName(String name) {
+        customDisplayName = (name == null) ? "" : name.trim();
+    }
+
     public static ItemStack getWinningItemStack() {
-        return new ItemStack(winningItem);
+        return getWinningItemStack(1);
+    }
+
+    public static ItemStack getWinningItemStack(int count) {
+        ItemStack stack = new ItemStack(winningItem, Math.max(1, count));
+        if (!customDisplayName.isEmpty()) {
+            stack.set(DataComponents.CUSTOM_NAME, Component.literal(customDisplayName));
+        }
+        return stack;
     }
 
     public static void setWinningItem(Item item) {
@@ -109,6 +139,28 @@ public final class VisualConfigState {
         }
     }
 
+    public static void recordOpenedDispenser(ResourceKey<Level> dimension, BlockPos pos) {
+        lastInteractedDimension = dimension;
+        lastInteractedDispenser = pos.immutable();
+    }
+
+    public static boolean isLastOpenedDispenserSelected() {
+        if (!enabled || lastInteractedDimension == null || lastInteractedDispenser == null) {
+            return false;
+        }
+        return isDispenserSelected(lastInteractedDimension, lastInteractedDispenser);
+    }
+
+    public static int getVisualWinsCount() {
+        return enabled ? visualWinsCount : 0;
+    }
+
+    public static void resetVisualState() {
+        visualWinsCount = 0;
+        lastRealDispensedItem = null;
+        OVERRIDDEN_ENTITY_IDS.clear();
+    }
+
     public static void checkAndTrackDispensedEntity(Level level, ItemEntity itemEntity) {
         if (!enabled || level == null || !level.isClientSide()) {
             return;
@@ -125,13 +177,15 @@ public final class VisualConfigState {
                 continue;
             }
             Direction facing = state.getValue(DispenserBlock.FACING);
-            // Vanilla dispensers eject items ~0.7 blocks in front of the nozzle center
             Vec3 nozzleCenter = Vec3.atCenterOf(dispenserPos).relative(facing, 0.7);
             if (entityPos.distanceToSqr(nozzleCenter) <= 0.65 * 0.65) {
                 OVERRIDDEN_ENTITY_IDS.add(itemEntity.getId());
-                // Also update the client-side entity's stack so tooltips/pickups match visually
-                ItemStack current = itemEntity.getItem();
-                itemEntity.setItem(new ItemStack(winningItem, Math.max(1, current.getCount())));
+                ItemStack realStack = itemEntity.getItem();
+                if (!realStack.isEmpty() && realStack.getItem() != winningItem) {
+                    lastRealDispensedItem = realStack.getItem();
+                }
+                visualWinsCount += Math.max(1, realStack.getCount());
+                itemEntity.setItem(getWinningItemStack(realStack.getCount()));
                 return;
             }
         }
@@ -147,5 +201,54 @@ public final class VisualConfigState {
 
     public static void clearTrackedEntities() {
         OVERRIDDEN_ENTITY_IDS.clear();
+    }
+
+    /**
+     * Returns a visual replacement ItemStack for a player's inventory slot when rendering/hovering,
+     * or null if that slot should render normally.
+     */
+    public static ItemStack getVisualInventoryOverride(Inventory inv, int invSlotIndex, ItemStack originalStack) {
+        if (!enabled || visualWinsCount <= 0 || inv == null) {
+            return null;
+        }
+
+        // Case A: The player picked up the real junk item that came out of the selected dispenser -> visually replace it with the winning item + name
+        if (lastRealDispensedItem != null && !originalStack.isEmpty() && originalStack.is(lastRealDispensedItem)) {
+            int firstMatchingSlot = -1;
+            for (int i = 0; i < 36; i++) {
+                if (inv.getItem(i).is(lastRealDispensedItem)) {
+                    firstMatchingSlot = i;
+                    break;
+                }
+            }
+            if (invSlotIndex == firstMatchingSlot) {
+                return getWinningItemStack(Math.min(originalStack.getCount(), visualWinsCount));
+            }
+        }
+
+        // Case B: If the real item wasn't picked up (or matched), show the winning item visually in the first empty inventory slot
+        if (lastRealDispensedItem == null || !hasItemInMainInventory(inv, lastRealDispensedItem)) {
+            int firstEmptySlot = -1;
+            for (int i = 0; i < 36; i++) {
+                if (inv.getItem(i).isEmpty()) {
+                    firstEmptySlot = i;
+                    break;
+                }
+            }
+            if (invSlotIndex == firstEmptySlot && originalStack.isEmpty()) {
+                return getWinningItemStack(Math.min(64, visualWinsCount));
+            }
+        }
+
+        return null;
+    }
+
+    private static boolean hasItemInMainInventory(Inventory inv, Item item) {
+        for (int i = 0; i < 36; i++) {
+            if (inv.getItem(i).is(item)) {
+                return true;
+            }
+        }
+        return false;
     }
 }
