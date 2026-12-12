@@ -1,6 +1,6 @@
 package com.example.slotdispenser;
 
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
@@ -143,22 +143,17 @@ public class DispenserVisualMenuScreen extends Screen {
     }
 
     @Override
-    public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
-        this.renderBackground(graphics, mouseX, mouseY, partialTick);
-        super.render(graphics, mouseX, mouseY, partialTick);
+    public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+        super.extractRenderState(graphics, mouseX, mouseY, partialTick);
 
         int centerX = this.width / 2;
         int topY = this.height / 2 - 88;
 
-        graphics.drawCenteredString(this.font, this.title, centerX, topY - 18, 0xFFFFFF);
-        graphics.drawCenteredString(this.font, Component.literal("Choose Winning Visual Item:"), centerX, topY + 50, 0xCCCCCC);
-
-        // Render preview icon of the currently selected winning item next to the title
-        ItemStack preview = VisualConfigState.getWinningItemStack();
-        graphics.renderItem(preview, centerX + 116, topY + 116);
+        graphics.centeredText(this.font, this.title, centerX, topY - 18, 0xFFFFFFFF);
+        graphics.centeredText(this.font, Component.literal("Choose Winning Visual Item:"), centerX, topY + 50, 0xFFCCCCCC);
 
         if (!this.statusFeedback.getString().isEmpty()) {
-            graphics.drawCenteredString(this.font, this.statusFeedback, centerX, topY + 170, 0x55FF55);
+            graphics.centeredText(this.font, this.statusFeedback, centerX, topY + 170, 0xFF55FF55);
         }
     }
 
