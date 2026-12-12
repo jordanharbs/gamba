@@ -9,7 +9,7 @@ import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.level.block.DispenserBlock;
@@ -20,7 +20,7 @@ public class SlotDispenserMod implements ModInitializer {
 
     public record ToggleModPayload(boolean requestedState) implements CustomPacketPayload {
         public static final Type<ToggleModPayload> TYPE =
-                new Type<>(ResourceLocation.fromNamespaceAndPath(MOD_ID, "toggle_mod"));
+                new Type<>(Identifier.fromNamespaceAndPath(MOD_ID, "toggle_mod"));
 
         public static final StreamCodec<FriendlyByteBuf, ToggleModPayload> CODEC =
                 StreamCodec.of(
@@ -36,17 +36,14 @@ public class SlotDispenserMod implements ModInitializer {
 
     @Override
     public void onInitialize() {
-        PayloadTypeRegistry.playC2S().register(ToggleModPayload.TYPE, ToggleModPayload.CODEC);
+        PayloadTypeRegistry.serverboundPlay().register(ToggleModPayload.TYPE, ToggleModPayload.CODEC);
 
         ServerPlayNetworking.registerGlobalReceiver(ToggleModPayload.TYPE, (payload, context) -> {
             ServerPlayer player = context.player();
             context.server().execute(() -> {
                 DispenserSelectionManager.setModEnabled(payload.requestedState());
                 String status = DispenserSelectionManager.isModEnabled() ? "ENABLED" : "DISABLED";
-                player.displayClientMessage(
-                        Component.literal("[SlotDispenser] Mode: " + status),
-                        true
-                );
+                player.sendOverlayMessage(Component.literal("[SlotDispenser] Mode: " + status));
             });
         });
 
@@ -62,18 +59,15 @@ public class SlotDispenserMod implements ModInitializer {
                 return InteractionResult.PASS;
             }
 
-            if (!world.isClientSide()) {
+            if (!world.isClientSide() && player instanceof ServerPlayer serverPlayer) {
                 boolean selected = DispenserSelectionManager.toggleDispenser(
                         player.getUUID(),
                         world.dimension(),
                         pos
                 );
-                player.displayClientMessage(
-                        Component.literal(selected
-                                ? "[SlotDispenser] Selected dispenser at " + pos.toShortString()
-                                : "[SlotDispenser] Deselected dispenser at " + pos.toShortString()),
-                        true
-                );
+                serverPlayer.sendOverlayMessage(Component.literal(selected
+                        ? "[SlotDispenser] Selected dispenser at " + pos.toShortString()
+                        : "[SlotDispenser] Deselected dispenser at " + pos.toShortString()));
             }
 
             return InteractionResult.SUCCESS;
