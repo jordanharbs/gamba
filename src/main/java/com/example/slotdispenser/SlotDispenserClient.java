@@ -24,23 +24,22 @@ public class SlotDispenserClient implements ClientModInitializer {
 
     @Override
     public void onInitializeClient() {
-        toggleKey = KeyMappingHelper.registerKeyMapping(new KeyMapping(
+        toggleKey = KeyMappingHelper.registerKeyBinding(new KeyMapping(
                 "key.slotdispenser.toggle",
                 InputConstants.Type.KEYBOARD,
                 InputConstants.KEY_G,
                 CATEGORY
         ));
 
-        menuKey = KeyMappingHelper.registerKeyMapping(new KeyMapping(
+        menuKey = KeyMappingHelper.registerKeyBinding(new KeyMapping(
                 "key.slotdispenser.menu",
                 InputConstants.Type.KEYBOARD,
                 InputConstants.KEY_H,
                 CATEGORY
         ));
 
-        // Sneak + Right-Click a Dispenser on the client to select/deselect it
         UseBlockCallback.EVENT.register((player, world, hand, hitResult) -> {
-            if (!world.isClientSide() || !player.isShiftKeyDown()) {
+            if (!world.isClientSide()) {
                 return InteractionResult.PASS;
             }
             BlockPos pos = hitResult.getBlockPos();
@@ -48,11 +47,18 @@ public class SlotDispenserClient implements ClientModInitializer {
                 return InteractionResult.PASS;
             }
 
-            boolean selected = VisualConfigState.toggleDispenser(world.dimension(), pos);
-            player.sendOverlayMessage(Component.literal(selected
-                    ? "[SlotDispenser] Selected dispenser at " + pos.toShortString()
-                    : "[SlotDispenser] Deselected dispenser at " + pos.toShortString()));
-            return InteractionResult.SUCCESS;
+            // Sneak + Right-Click selects/deselects the dispenser
+            if (player.isShiftKeyDown()) {
+                boolean selected = VisualConfigState.toggleDispenser(world.dimension(), pos);
+                player.sendOverlayMessage(Component.literal(selected
+                        ? "[SlotDispenser] Selected dispenser at " + pos.toShortString()
+                        : "[SlotDispenser] Deselected dispenser at " + pos.toShortString()));
+                return InteractionResult.SUCCESS;
+            }
+
+            // Normal Right-Click opens the dispenser: remember which one was opened
+            VisualConfigState.recordOpenedDispenser(world.dimension(), pos);
+            return InteractionResult.PASS;
         });
 
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
@@ -75,7 +81,7 @@ public class SlotDispenserClient implements ClientModInitializer {
         });
 
         ClientPlayConnectionEvents.DISCONNECT.register((handler, client) ->
-                VisualConfigState.clearTrackedEntities()
+                VisualConfigState.resetVisualState()
         );
     }
 }
